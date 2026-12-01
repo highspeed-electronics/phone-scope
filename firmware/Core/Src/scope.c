@@ -237,3 +237,110 @@ void scope_poll(void)
         if (HAL_GetTick() - t0 > 100u) break;
     }
 }
+
+/* ---------------------------------------------------------------------------
+ * USB identity: one vendor-specific interface (WebUSB) instead of a CDC serial
+ * port. Android phones bind their own serial driver to CDC devices, and then
+ * Chrome cannot claim the interface ("Unable to claim interface"). No driver
+ * binds to a vendor-specific interface on Android or Linux, and the MS OS 2.0
+ * descriptors below make Windows load WinUSB by itself, so the same page works
+ * in Chrome on the phone and on a PC. Data still goes through the ST CDC code
+ * on the same endpoints (0x01 OUT, 0x81 IN); only the descriptors change.
+ * Everything is patched at run time, so regenerating code in CubeMX keeps it.
+ * ------------------------------------------------------------------------- */
+#include "usbd_desc.h"
+#include "usbd_ctlreq.h"
+#include "usbd_ioreq.h"
+
+#define SCOPE_USB_PID     0x5741u   /* new product ID: Windows must not reuse the old serial-port driver */
+#define MSOS_VENDOR_CODE  0x01u
+#define MSOS_SET_LEN      162u
+
+extern uint8_t USBD_FS_DeviceDesc[];
+
+/* configuration: one interface, class 0xFF, bulk OUT 0x01 and bulk IN 0x81 */
+__ALIGN_BEGIN static uint8_t scope_cfg_desc[32] __ALIGN_END = {
+    0x09, USB_DESC_TYPE_CONFIGURATION, 32, 0x00, 0x01, 0x01, 0x00,
+    (USBD_SELF_POWERED == 1U) ? 0xC0 : 0x80, 0x32,
+    0x09, USB_DESC_TYPE_INTERFACE, 0x00, 0x00, 0x02, 0xFF, 0x00, 0x00, 0x00,
+    0x07, USB_DESC_TYPE_ENDPOINT, CDC_OUT_EP, 0x02,
+    LOBYTE(CDC_DATA_FS_MAX_PACKET_SIZE), HIBYTE(CDC_DATA_FS_MAX_PACKET_SIZE), 0x00,
+    0x07, USB_DESC_TYPE_ENDPOINT, CDC_IN_EP, 0x02,
+    LOBYTE(CDC_DATA_FS_MAX_PACKET_SIZE), HIBYTE(CDC_DATA_FS_MAX_PACKET_SIZE), 0x00,
+};
+
+/* BOS: Microsoft OS 2.0 platform capability, so Windows asks for the descriptor set below */
+__ALIGN_BEGIN static uint8_t scope_bos_desc[33] __ALIGN_END = {
+    0x05, 0x0F, 33, 0x00, 0x01,
+    0x1C, 0x10, 0x05, 0x00,
+    0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C, 0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
+    0x00, 0x00, 0x03, 0x06,                                   /* Windows 8.1 and later */
+    LOBYTE(MSOS_SET_LEN), HIBYTE(MSOS_SET_LEN), MSOS_VENDOR_CODE, 0x00,
+};
+
+/* MS OS 2.0 descriptor set: compatible ID "WINUSB" and a DeviceInterfaceGUIDs registry value */
+__ALIGN_BEGIN static uint8_t scope_msos_desc[MSOS_SET_LEN] __ALIGN_END = {
+    0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x06, 0xA2, 0x00, 0x14, 0x00, 0x03, 0x00, 0x57, 0x49,
+    0x4E, 0x55, 0x53, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84, 0x00,
+    0x04, 0x00, 0x07, 0x00, 0x2A, 0x00, 0x44, 0x00, 0x65, 0x00, 0x76, 0x00, 0x69, 0x00, 0x63, 0x00,
+    0x65, 0x00, 0x49, 0x00, 0x6E, 0x00, 0x74, 0x00, 0x65, 0x00, 0x72, 0x00, 0x66, 0x00, 0x61, 0x00,
+    0x63, 0x00, 0x65, 0x00, 0x47, 0x00, 0x55, 0x00, 0x49, 0x00, 0x44, 0x00, 0x73, 0x00, 0x00, 0x00,
+    0x50, 0x00, 0x7B, 0x00, 0x38, 0x00, 0x46, 0x00, 0x33, 0x00, 0x42, 0x00, 0x36, 0x00, 0x43, 0x00,
+    0x32, 0x00, 0x41, 0x00, 0x2D, 0x00, 0x35, 0x00, 0x31, 0x00, 0x44, 0x00, 0x34, 0x00, 0x2D, 0x00,
+    0x34, 0x00, 0x45, 0x00, 0x37, 0x00, 0x42, 0x00, 0x2D, 0x00, 0x39, 0x00, 0x43, 0x00, 0x31, 0x00,
+    0x41, 0x00, 0x2D, 0x00, 0x33, 0x00, 0x44, 0x00, 0x36, 0x00, 0x45, 0x00, 0x32, 0x00, 0x46, 0x00,
+    0x30, 0x00, 0x42, 0x00, 0x37, 0x00, 0x41, 0x00, 0x34, 0x00, 0x35, 0x00, 0x7D, 0x00, 0x00, 0x00,
+    0x00, 0x00,
+};
+
+static uint8_t scope_prod_str[64];
+static uint8_t (*cdc_setup)(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *req);
+
+static uint8_t *scope_get_cfg(uint16_t *length)
+{
+    *length = (uint16_t)sizeof(scope_cfg_desc);
+    return scope_cfg_desc;
+}
+
+static uint8_t *scope_get_bos(USBD_SpeedTypeDef speed, uint16_t *length)
+{
+    (void)speed;
+    *length = (uint16_t)sizeof(scope_bos_desc);
+    return scope_bos_desc;
+}
+
+static uint8_t *scope_get_product(USBD_SpeedTypeDef speed, uint16_t *length)
+{
+    (void)speed;
+    USBD_GetString((uint8_t *)"Discovery Scope", scope_prod_str, length);
+    return scope_prod_str;
+}
+
+static uint8_t scope_setup(USBD_HandleTypeDef *pdev, USBD_SetupReqTypedef *req)
+{
+    if ((req->bmRequest & USB_REQ_TYPE_MASK) == USB_REQ_TYPE_VENDOR) {
+        if (req->bRequest == MSOS_VENDOR_CODE && req->wIndex == 7u) {
+            uint32_t len = req->wLength < MSOS_SET_LEN ? req->wLength : MSOS_SET_LEN;
+            (void)USBD_CtlSendData(pdev, scope_msos_desc, len);
+            return (uint8_t)USBD_OK;
+        }
+        USBD_CtlError(pdev, req);
+        return (uint8_t)USBD_FAIL;
+    }
+    return cdc_setup(pdev, req);
+}
+
+void scope_usb_identity(void)
+{
+    USBD_FS_DeviceDesc[2]  = 0x01;                        /* bcdUSB 2.01: hosts then read the BOS descriptor */
+    USBD_FS_DeviceDesc[4]  = 0x00;                        /* class, subclass, protocol: defined per interface */
+    USBD_FS_DeviceDesc[5]  = 0x00;
+    USBD_FS_DeviceDesc[6]  = 0x00;
+    USBD_FS_DeviceDesc[10] = LOBYTE(SCOPE_USB_PID);
+    USBD_FS_DeviceDesc[11] = HIBYTE(SCOPE_USB_PID);
+    FS_Desc.GetProductStrDescriptor = scope_get_product;
+    FS_Desc.GetBOSDescriptor = scope_get_bos;
+    cdc_setup = USBD_CDC.Setup;
+    USBD_CDC.Setup = scope_setup;
+    USBD_CDC.GetFSConfigDescriptor = scope_get_cfg;
+}

@@ -91,6 +91,7 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+  scope_usb_identity();   /* WebUSB descriptors, before the USB stack starts */
 
   /* USER CODE END SysInit */
 
