@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discovery Scope</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a bench instrument, terse and exact
+   IDEA: the front panel of a small digital scope
+   PICTURE: the live trace on a black graticule, as large as the phone allows
+   COLOUR and TYPE: steel panel, black screen, channel-1 yellow, alarm red for trigger; Inter Tight + Inter
+   LAYOUT: landscape = screen left, knob column right; portrait = screen on top, controls below */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--ink:light-dark(#0d0f11,#eef1f3);--key:light-dark(#eef1f3,#23282c);--line:light-dark(#aab3ba,#363d43);--mute:light-dark(#4d575f,#9aa5ad);--red:#e8251a;--trace:#f2cf3a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 236px;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:8px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font:600 18px/1 "Inter Tight",Inter,sans-serif;margin:0 auto 0 4px}
+.stat{font-size:13px;color:var(--mute)}
+.stat b{color:var(--ink);font-weight:600}
+.screen{position:relative;background:#07090a;border-radius:10px;border:1px solid #000;box-shadow:inset 0 0 0 4px #101416}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.meas{grid-column:1;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;padding:2px 4px}
+.meas span{color:var(--mute)}.meas b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.panel{grid-row:2/4;grid-column:2;display:flex;flex-direction:column;gap:6px;background:var(--key);border:1px solid var(--line);border-radius:10px;padding:8px;overflow-y:auto}
+.btns{display:flex;gap:6px}
+.row{display:flex;align-items:center;gap:6px}
+.row .val{flex:1;text-align:center;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lbl{font-size:13px;color:var(--mute);white-space:nowrap}.lbl b{color:var(--ink);font-variant-numeric:tabular-nums}
+button{font:600 15px Inter,sans-serif;min-height:44px;min-width:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pm{padding:0;width:48px;flex:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--red);border-color:var(--red);color:#fff}
+input[type=range]{flex:1;width:100%;height:44px;margin:0;accent-color:var(--red)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#cfd6db;text-align:center;font-size:15px;max-width:80%;pointer-events:none}
+@media (orientation:portrait),(max-width:640px){
+ body{overflow:auto}
+ .app{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(240px,62vw) auto auto}
+ header .btns{width:100%}.btns button{flex:1}
+ .panel{grid-row:auto;grid-column:1;overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+ <header>
+  <h1>Discovery Scope</h1>
+  <span class="stat" id="link">Not connected</span>
+  <span class="stat">Rate <b id="rate">–</b></span>
+  <div class="btns"><button class="go" id="bConnect">Connect</button><button id="bDemo">Demo</button><button id="bFull">Full screen</button></div>
+ </header>
+ <div class="screen"><canvas id="cv"></canvas><div class="msg" id="msg">Plug the board into the phone with the OTG cable, then tap Connect.<br>Tap Demo to try the screen without a board.</div></div>
+ <div class="meas" id="meas"></div>
+ <aside class="panel">
+  <div class="row"><button class="pm" id="tDn" aria-label="Faster timebase">−</button><span class="val" id="tVal"></span><button class="pm" id="tUp" aria-label="Slower timebase">+</button></div>
+  <div class="row"><button class="pm" id="vDn" aria-label="Less volts per division">−</button><span class="val" id="vVal"></span><button class="pm" id="vUp" aria-label="More volts per division">+</button></div>
+  <div class="row"><button class="pm" id="pDn" aria-label="Move trace down">▼</button><span class="val" id="pVal"></span><button class="pm" id="pUp" aria-label="Move trace up">▲</button></div>
+  <div class="row"><span class="lbl">Trig <b id="trVal"></b></span><input type="range" id="trig" min="0" max="3000" step="10" value="1500" aria-label="Trigger level"></div>
+  <div class="two"><button id="bEdge">Rising</button><button id="bMode">Auto</button></div>
+  <div class="two"><button id="bRun" class="on">Run</button><button id="bSingle">Single</button></div>
+ </aside>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const TDIV=[1e-6,2e-6,5e-6,10e-6,20e-6,50e-6,100e-6,200e-6,500e-6,1e-3,2e-3,5e-3,10e-3,20e-3,50e-3,100e-3];
+const VDIV=[0.05,0.1,0.2,0.5,1];
+const HX=10,VY=8,WMAX=8192,NMIN=1200,NMAX=16384;
+const st={ti:6,vi:3,pos:1.5,trig:1.5,rising:true,auto:true,run:true,single:false,link:null,demo:false,frame:null,fast:7.2e6};
+let saved={};try{saved=JSON.parse(localStorage.getItem('dscope')||'{}')}catch(e){}
+for(const k of['ti','vi','pos','trig','rising','auto'])if(k in saved)st[k]=saved[k];
+const save=()=>{try{localStorage.setItem('dscope',JSON.stringify({ti:st.ti,vi:st.vi,pos:st.pos,trig:st.trig,rising:st.rising,auto:st.auto}))}catch(e){}};
+
+const fmtT=s=>s>=1e-3?+(s*1e3).toPrecision(3)+' ms':s>=1e-6?+(s*1e6).toPrecision(3)+' µs':+(s*1e9).toPrecision(3)+' ns';
+const fmtV=v=>Math.abs(v)<1?(v*1e3).toFixed(0)+' mV':v.toFixed(2)+' V';
+const fmtF=f=>f>=1e6?(f/1e6).toFixed(3)+' MHz':f>=1e3?(f/1e3).toFixed(2)+' kHz':f.toFixed(1)+' Hz';
+const fmtR=r=>r>=1e6?(r/1e6).toFixed(2)+' MS/s':(r/1e3).toFixed(1)+' kS/s';
+
+/* ---- what to ask the board for ---- */
+function request(){
+  const td=TDIV[st.ti],want=Math.min(st.fast,WMAX/(HX*td));
+  const est=want>=3e6?st.fast:want;
+  let n=Math.round(2*est*HX*td);n=Math.max(NMIN,Math.min(NMAX,n));n-=n%2;
+  return{rate:Math.round(want),n};
+}
+
+/* ---- links: WebUSB (Android) and Web Serial (laptop) ---- */
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
+function cmdBytes(rate,n){const b=new ArrayBuffer(12),d=new DataView(b);d.setUint8(0,83);d.setUint8(1,67);d.setUint32(4,rate,true);d.setUint16(8,n,true);return b}
+function parse(u8){
+  const d=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  if(u8.length<12||u8[0]!==83||u8[1]!==68)return null;
+  const n=d.getUint16(10,true);if(u8.length<12+2*n)return null;
+  const copy=new Uint8Array(2*n);copy.set(u8.subarray(12,12+2*n));
+  return{mode:u8[2],rate:d.getUint32(4,true),vdda:d.getUint16(8,true)/1000,n,raw:new Uint16Array(copy.buffer)};
+}
+class UsbLink{
+  constructor(dev){this.dev=dev;this.name='USB'}
+  async open(){
+    const d=this.dev;if(!d.opened)await d.open();
+    if(!d.configuration)await d.selectConfiguration(1);
+    const it=d.configuration.interfaces.find(i=>i.alternate.interfaceClass===10)||d.configuration.interfaces[d.configuration.interfaces.length-1];
+    await d.claimInterface(it.interfaceNumber);this.iface=it.interfaceNumber;
+    for(const e of it.alternate.endpoints){if(e.direction==='in')this.inEp=e.endpointNumber;else this.outEp=e.endpointNumber}
+  }
+  async xfer(rate,n,ms){
+    await this.dev.transferOut(this.outEp,cmdBytes(rate,n));
+    const want=12+2*n,buf=new Uint8Array(want);let got=0;
+    const read=async()=>{while(got<want){const r=await this.dev.transferIn(this.inEp,16384);const u=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);buf.set(u.subarray(0,want-got),got);got+=u.length;if(got>=12&&(buf[0]!==83||buf[1]!==68))throw new Error('bad frame')}};
+    await withTimeout(read(),ms);return parse(buf);
+  }
+  async recover(){try{await this.dev.close()}catch(e){}await this.open()}
+}
+class SerialLink{
+  constructor(port){this.port=port;this.name='Serial';this.q=[];this.len=0;this.wake=null}
+  async open(){
+    await this.port.open({baudRate:2000000,bufferSize:65536});
+    this.writer=this.port.writable.getWriter();this.reader=this.port.readable.getReader();
+    (async()=>{try{for(;;){const{value,done}=await this.reader.read();if(done)break;this.q.push(value);this.len+=value.length;this.wake&&this.wake()}}catch(e){}})();
+  }
+  take(k){const out=new Uint8Array(k);let o=0;while(o<k){const c=this.q[0],m=Math.min(c.length,k-o);out.set(c.subarray(0,m),o);o+=m;if(m===c.length)this.q.shift();else this.q[0]=c.subarray(m)}this.len-=k;return out}
+  async need(k,ms){const t=Date.now()+ms;while(this.len<k){if(Date.now()>t)throw new Error('timeout');await new Promise(r=>{this.wake=r;setTimeout(r,50)})}}
+  async xfer(rate,n,ms){
+    this.q=[];this.len=0;await this.writer.write(new Uint8Array(cmdBytes(rate,n)));
+    await this.need(12+2*n,ms);return parse(this.take(12+2*n));
+  }
+  async recover(){this.q=[];this.len=0}
+}
+class DemoLink{
+  constructor(){this.name='Demo';this.k=0;this.t=0}
+  async open(){}
+  async recover(){}
+  async xfer(rate,n){
+    const tim=72e6,single=36e6/15;let mode=0,real;
+    if(rate>single*1.2){mode=1;real=36e6/5}else{const div=Math.max(Math.ceil(tim/single),Math.round(tim/rate));real=tim/div}
+    const sig=[{f:1e3,s:'sine'},{f:1e4,s:'square'},{f:1e5,s:'tri'}][this.k%3];
+    const raw=new Uint16Array(n),ph=Math.random();
+    for(let i=0;i<n;i++){const x=(i/real*sig.f+ph)%1;let v=sig.s==='sine'?Math.sin(2*Math.PI*x):sig.s==='square'?(x<.5?1:-1):(x<.5?4*x-1:3-4*x);
+      v=1.5+1.0*v+(Math.random()-.5)*0.02;raw[i]=Math.max(0,Math.min(4095,Math.round(v/3*4095)))}
+    await new Promise(r=>setTimeout(r,Math.max(25,n/real*1000)));
+    return{mode,rate:Math.round(real),vdda:3,n,raw,demo:sig};
+  }
+}
+
+/* ---- processing ---- */
+function volts(f){
+  const v=new Float32Array(f.n),k=f.vdda/4095;
+  for(let i=0;i<f.n;i++)v[i]=f.raw[i]*k;
+  if(f.mode===1&&f.n>=600){ /* three ADCs take turns: remove their small offset differences */
+    const m=[0,0,0],c=[0,0,0];for(let i=0;i<f.n;i++){m[i%3]+=v[i];c[i%3]++}
+    const all=(m[0]+m[1]+m[2])/f.n;for(let i=0;i<f.n;i++)v[i]-=m[i%3]/c[i%3]-all;
+  }
+  return v;
+}
+function findTrig(v,from,to,level,rising,h){
+  let armed=false;
+  for(let i=from;i<to;i++){
+    const x=rising?v[i]:-v[i],L=rising?level:-level;
+    if(x<L-h)armed=true;else if(armed&&x>=L)return i;
+  }
+  return -1;
+}
+function measure(v,rate){
+  let mx=-1e9,mn=1e9,s=0;for(const x of v){if(x>mx)mx=x;if(x<mn)mn=x;s+=x}
+  const mid=(mx+mn)/2,h=Math.max(0.02,(mx-mn)*0.1);let first=-1,last=-1,cnt=0,armed=false;
+  if(mx-mn>0.05)for(let i=0;i<v.length;i++){if(v[i]<mid-h)armed=true;else if(armed&&v[i]>=mid){if(first<0)first=i;last=i;cnt++;armed=false}}
+  const freq=cnt>=2?(cnt-1)*rate/(last-first):null;
+  return{mx,mn,pp:mx-mn,mean:s/v.length,freq};
+}
+
+/* ---- drawing ---- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+let view=null;
+function draw(){
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const pad=6,gw=W-2*pad,gh=H-2*pad,dx=gw/HX,dy=gh/VY;
+  ctx.strokeStyle='#1f2a2f';ctx.lineWidth=1;ctx.beginPath();
+  for(let i=0;i<=HX;i++){const x=Math.round(pad+i*dx)+.5;ctx.moveTo(x,pad);ctx.lineTo(x,pad+gh)}
+  for(let j=0;j<=VY;j++){const y=Math.round(pad+j*dy)+.5;ctx.moveTo(pad,y);ctx.lineTo(pad+gw,y)}
+  ctx.stroke();
+  ctx.strokeStyle='#33444b';ctx.beginPath();const cx=pad+gw/2,cy=pad+gh/2;
+  for(let i=0;i<=HX*5;i++){const x=pad+i*dx/5;ctx.moveTo(x,cy-3);ctx.lineTo(x,cy+3)}
+  for(let j=0;j<=VY*5;j++){const y=pad+j*dy/5;ctx.moveTo(cx-3,y);ctx.lineTo(cx+3,y)}
+  ctx.stroke();
+  const vd=VDIV[st.vi],yOf=v=>cy-(v-st.pos)/vd*dy;
+  /* ground and trigger markers */
+  const gy=yOf(0);if(gy>pad&&gy<pad+gh){ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--trace');ctx.beginPath();ctx.moveTo(pad,gy-6);ctx.lineTo(pad+9,gy);ctx.lineTo(pad,gy+6);ctx.fill()}
+  const ty=yOf(st.trig);ctx.fillStyle='#e8251a';
+  if(ty>pad&&ty<pad+gh){ctx.beginPath();ctx.moveTo(pad+gw,ty-6);ctx.lineTo(pad+gw-9,ty);ctx.lineTo(pad+gw,ty+6);ctx.fill()}
+  ctx.beginPath();ctx.moveTo(cx-6,pad);ctx.lineTo(cx+6,pad);ctx.lineTo(cx,pad+8);ctx.fill();
+  /* trace */
+  if(view){
+    const{v,start,w}=view,px=gw/w;
+    ctx.save();ctx.beginPath();ctx.rect(pad,pad,gw,gh);ctx.clip();
+    ctx.strokeStyle='#f2cf3a';ctx.lineWidth=1.6;ctx.lineJoin='round';ctx.beginPath();
+    if(w<=gw*2){for(let i=0;i<=w&&start+i<v.length;i++){const x=pad+i*px,y=yOf(v[start+i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}}
+    else{for(let p=0;p<gw;p++){const a=start+Math.floor(p/gw*w),b=start+Math.floor((p+1)/gw*w);let lo=1e9,hi=-1e9;for(let i=a;i<b&&i<v.length;i++){if(v[i]<lo)lo=v[i];if(v[i]>hi)hi=v[i]}
+      if(hi<lo)continue;ctx.moveTo(pad+p+.5,yOf(hi));ctx.lineTo(pad+p+.5,yOf(lo)+.01)}}
+    ctx.stroke();
+    if(w<=gw/4){ctx.fillStyle='#f2cf3a';for(let i=0;i<=w&&start+i<v.length;i++){ctx.fillRect(pad+i*px-1.5,yOf(v[start+i])-1.5,3,3)}}
+    ctx.restore();
+  }
+  ctx.font='600 13px Inter,system-ui,sans-serif';ctx.textBaseline='top';
+  const tag=(t,x,y,c,al)=>{ctx.textAlign=al;ctx.fillStyle='rgba(7,9,10,.75)';const m=ctx.measureText(t).width;ctx.fillRect(al==='right'?x-m-6:x-3,y-2,m+9,19);ctx.fillStyle=c;ctx.fillText(t,x,y)};
+  tag('CH1  '+fmtV(vd)+'/div',pad+8,pad+6,'#f2cf3a','left');
+  tag(fmtT(TDIV[st.ti])+'/div',pad+gw-8,pad+6,'#cfd6db','right');
+  tag((st.rising?'Rising ':'Falling ')+fmtV(st.trig)+(view&&!view.trig?'  untriggered':''),pad+gw-8,pad+gh-24,view&&!view.trig?'#ff8a80':'#cfd6db','right');
+  if(!st.run)tag('Stopped',pad+8,pad+gh-24,'#ff8a80','left');
+}
+new ResizeObserver(draw).observe(cv);
+
+/* ---- one capture ---- */
+function show(f){
+  const v=volts(f),w=Math.max(2,Math.round(f.rate*HX*TDIV[st.ti])),half=Math.floor(w/2);
+  const h=Math.max(0.01,VDIV[st.vi]*0.1);
+  let t=v.length>=w?findTrig(v,half,v.length-(w-half),st.trig,st.rising,h):-1;
+  if(t<0&&!st.auto)return false;
+  const start=t<0?0:t-half;
+  view={v,start,w,trig:t>=0};
+  const m=measure(v.subarray(start,Math.min(v.length,start+w)),f.rate),full=measure(v,f.rate);
+  const fr=full.freq||m.freq;
+  $('meas').innerHTML=[['Freq',fr?fmtF(fr):'–'],['Vpp',fmtV(m.pp)],['Max',fmtV(m.mx)],['Min',fmtV(m.mn)],['Mean',fmtV(m.mean)],['Ref',f.vdda.toFixed(2)+' V']]
+    .map(([a,b])=>`<div><span>${a}</span> <b>${b}</b></div>`).join('');
+  $('rate').textContent=fmtR(f.rate)+(f.mode===1?' ×3':'');
+  if(f.mode===1)st.fast=f.rate;
+  return true;
+}
+let busy=false;
+async function loop(){
+  if(busy)return;busy=true;
+  while(st.link&&st.run){
+    const{rate,n}=request(),ms=Math.max(1500,n/Math.min(rate,st.fast)*1000+1500);
+    try{
+      const f=await st.link.xfer(rate,n,ms);
+      if(f){$('msg').textContent='';const ok=show(f);draw();if(ok&&st.single){st.run=false;st.single=false;ui()}}
+      else throw new Error('bad frame');
+    }catch(e){
+      $('msg').textContent='No answer from the board ('+e.message+'). Retrying…';
+      try{await st.link.recover()}catch(e2){$('msg').textContent='Lost the board. Tap Connect again.';st.link=null;ui();break}
+      await new Promise(r=>setTimeout(r,300));
+    }
+  }
+  busy=false;
+}
+
+/* ---- connect ---- */
+async function connect(){
+  const android=/Android/i.test(navigator.userAgent);
+  try{
+    let link;
+    if(!android&&navigator.serial){const p=await navigator.serial.requestPort({filters:[{usbVendorId:0x0483}]});link=new SerialLink(p)}
+    else if(navigator.usb){const d=await navigator.usb.requestDevice({filters:[{vendorId:0x0483}]});link=new UsbLink(d)}
+    else{$('msg').textContent='This browser cannot talk to USB devices. Open the page in Chrome.';return}
+    await link.open();st.link=link;st.demo=false;$('msg').textContent='';st.run=true;ui();loop();
+  }catch(e){if(e.name!=='NotFoundError')$('msg').textContent='Could not connect: '+e.message}
+}
+async function autoUsb(){
+  if(!navigator.usb||!/Android/i.test(navigator.userAgent))return;
+  try{const ds=await navigator.usb.getDevices();const d=ds.find(x=>x.vendorId===0x0483);if(d){const l=new UsbLink(d);await l.open();st.link=l;$('msg').textContent='';ui();loop()}}catch(e){}
+}
+navigator.usb&&navigator.usb.addEventListener('disconnect',()=>{if(st.link&&st.link.name==='USB'){st.link=null;$('msg').textContent='Board unplugged.';ui()}});
+
+/* ---- controls ---- */
+function ui(){
+  $('tVal').textContent=fmtT(TDIV[st.ti])+'/div';
+  $('vVal').textContent=fmtV(VDIV[st.vi])+'/div';
+  $('pVal').textContent='Centre '+fmtV(st.pos);
+  $('trVal').textContent=fmtV(st.trig);$('trig').value=Math.round(st.trig*1000);
+  $('bEdge').textContent=st.rising?'Rising':'Falling';
+  $('bMode').textContent=st.auto?'Auto':'Normal';
+  $('bRun').textContent=st.run?'Running':'Stopped';$('bRun').classList.toggle('on',st.run);
+  $('bDemo').classList.toggle('on',st.demo);
+  $('link').innerHTML=st.link?'Connected <b>'+st.link.name+'</b>':'Not connected';
+  save();draw();
+}
+const kick=()=>{ui();if(st.link&&st.run)loop()};
+$('tDn').onclick=()=>{st.ti=Math.max(0,st.ti-1);kick()};
+$('tUp').onclick=()=>{st.ti=Math.min(TDIV.length-1,st.ti+1);kick()};
+$('vDn').onclick=()=>{st.vi=Math.max(0,st.vi-1);kick()};
+$('vUp').onclick=()=>{st.vi=Math.min(VDIV.length-1,st.vi+1);kick()};
+$('pUp').onclick=()=>{st.pos=+(st.pos-VDIV[st.vi]/2).toFixed(3);kick()};
+$('pDn').onclick=()=>{st.pos=+(st.pos+VDIV[st.vi]/2).toFixed(3);kick()};
+$('trig').oninput=e=>{st.trig=e.target.value/1000;ui()};
+$('bEdge').onclick=()=>{st.rising=!st.rising;kick()};
+$('bMode').onclick=()=>{st.auto=!st.auto;kick()};
+$('bRun').onclick=()=>{st.run=!st.run;st.single=false;kick()};
+$('bSingle').onclick=()=>{st.single=true;st.run=true;kick()};
+$('bConnect').onclick=connect;
+$('bDemo').onclick=async()=>{
+  if(st.demo){st.link.k++;return}
+  const l=new DemoLink();await l.open();st.link=l;st.demo=true;st.run=true;$('msg').textContent='';kick();
+};
+$('bFull').onclick=async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}};
+let wake=null;const keepAwake=async()=>{try{if(navigator.wakeLock&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>wake=null)}}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)keepAwake()});
+document.addEventListener('click',keepAwake,{once:true});
+/* drag on the screen moves the trigger level */
+let drag=null;
+cv.addEventListener('pointerdown',e=>{drag=e.clientY;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(drag===null)return;const dy=(cv.clientHeight-12)/VY;st.trig=Math.max(0,Math.min(3.3,st.trig-(e.clientY-drag)/dy*VDIV[st.vi]));drag=e.clientY;ui()});
+cv.addEventListener('pointerup',()=>{drag=null;if(st.link&&st.run)loop()});
+ui();autoUsb();
+window.__st=st;
+}
+</script>
+</body>
+</html>
