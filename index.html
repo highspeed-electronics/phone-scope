@@ -167,11 +167,40 @@ function findTrig(v,from,to,level,rising,h){
   }
   return -1;
 }
+/* rising crossings of a moving-average copy (window k), with hysteresis of a quarter of its swing */
+function crossings(v,rate,k){
+  const n=v.length,sm=new Float32Array(n);let acc=0;
+  for(let i=0;i<n;i++){acc+=v[i];if(i>=k)acc-=v[i-k];sm[i]=acc/Math.min(i+1,k)}
+  let a=1e9,b=-1e9;for(let i=k;i<n;i++){if(sm[i]>b)b=sm[i];if(sm[i]<a)a=sm[i]}
+  const mid=(a+b)/2,h=Math.max(0.01,(b-a)*0.25);let first=-1,last=-1,cnt=0,low=false;
+  if(b-a>0.03)for(let i=k;i<n;i++){if(sm[i]<mid-h)low=true;else if(low&&sm[i]>mid+h){if(first<0)first=i;last=i;cnt++;low=false}}
+  return{freq:cnt>=2?(cnt-1)*rate/(last-first):null,swing:b-a};
+}
+/* strongest spectral line (Hann window, FFT, Gaussian peak interpolation); null if nothing stands out of the noise */
+function fftFreq(v,rate){
+  let N=1;while(N*2<=v.length)N*=2;if(N<64)return null;
+  const re=new Float64Array(N),im=new Float64Array(N);let m=0;for(let i=0;i<N;i++)m+=v[i];m/=N;
+  for(let i=0;i<N;i++)re[i]=(v[i]-m)*(0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));
+  for(let i=1,j=0;i<N;i++){let bit=N>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){const t=re[i];re[i]=re[j];re[j]=t}}
+  for(let len=2;len<=N;len<<=1){const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang),hl=len>>1;
+    for(let i=0;i<N;i+=len){let cr=1,ci=0;for(let j=0;j<hl;j++){const p=i+j,q=p+hl,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;
+      re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+  const mag=i=>Math.hypot(re[i],im[i]);let pk=2,pm=0,sum=0;
+  for(let i=2;i<N/2-1;i++){const q=mag(i);sum+=q;if(q>pm){pm=q;pk=i}}
+  if(pm<12*sum/(N/2-3))return null;
+  const A=Math.log(mag(pk-1)+1e-12),B=Math.log(pm+1e-12),C=Math.log(mag(pk+1)+1e-12),d=(A-C)/(2*(A-2*B+C))||0;
+  return(pk+d)*rate/N;
+}
 function measure(v,rate){
   let mx=-1e9,mn=1e9,s=0;for(const x of v){if(x>mx)mx=x;if(x<mn)mn=x;s+=x}
-  const mid=(mx+mn)/2,h=Math.max(0.02,(mx-mn)*0.1);let first=-1,last=-1,cnt=0,armed=false;
-  if(mx-mn>0.05)for(let i=0;i<v.length;i++){if(v[i]<mid-h)armed=true;else if(armed&&v[i]>=mid){if(first<0)first=i;last=i;cnt++;armed=false}}
-  const freq=cnt>=2?(cnt-1)*rate/(last-first):null;
+  /* smooth as much as the wave allows (window under 1/8 of a period), so noise on a slow wave is not counted as cycles */
+  let r=null;
+  for(let k=Math.max(1,Math.floor(v.length/400));;k=Math.floor(k/2)){
+    r=crossings(v,rate,k);
+    if(k<=1||(r.freq&&k<=rate/r.freq/8))break;
+  }
+  /* counted cycles when the wave is clean and slow enough; otherwise the strongest line of the spectrum (also near 3.6 MHz) */
+  const freq=r.freq&&r.freq<=rate/10&&r.swing>=0.6*(mx-mn)?r.freq:fftFreq(v,rate);
   return{mx,mn,pp:mx-mn,mean:s/v.length,freq};
 }
 
