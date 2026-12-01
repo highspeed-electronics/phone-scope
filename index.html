@@ -100,12 +100,13 @@ function parse(u8){
   const copy=new Uint8Array(2*n);copy.set(u8.subarray(12,12+2*n));
   return{mode:u8[2],rate:d.getUint32(4,true),vdda:d.getUint16(8,true)/1000,n,raw:new Uint16Array(copy.buffer)};
 }
+const SCOPE_PID=0x5741;   /* firmware with the WebUSB interface (see scope.c) */
 class UsbLink{
   constructor(dev){this.dev=dev;this.name='USB'}
   async open(){
     const d=this.dev;if(!d.opened)await d.open();
     if(!d.configuration)await d.selectConfiguration(1);
-    const it=d.configuration.interfaces.find(i=>i.alternate.interfaceClass===10)||d.configuration.interfaces[d.configuration.interfaces.length-1];
+    const ifs=d.configuration.interfaces,it=ifs.find(i=>i.alternate.interfaceClass===255)||ifs.find(i=>i.alternate.interfaceClass===10)||ifs[ifs.length-1];
     await d.claimInterface(it.interfaceNumber);this.iface=it.interfaceNumber;
     for(const e of it.alternate.endpoints){if(e.direction==='in')this.inEp=e.endpointNumber;else this.outEp=e.endpointNumber}
   }
@@ -253,18 +254,17 @@ async function loop(){
 
 /* ---- connect ---- */
 async function connect(){
-  const android=/Android/i.test(navigator.userAgent);
   try{
     let link;
-    if(!android&&navigator.serial){const p=await navigator.serial.requestPort({filters:[{usbVendorId:0x0483}]});link=new SerialLink(p)}
-    else if(navigator.usb){const d=await navigator.usb.requestDevice({filters:[{vendorId:0x0483}]});link=new UsbLink(d)}
+    if(navigator.usb){const d=await navigator.usb.requestDevice({filters:[{vendorId:0x0483,productId:SCOPE_PID}]});link=new UsbLink(d)}
+    else if(navigator.serial){const p=await navigator.serial.requestPort({filters:[{usbVendorId:0x0483}]});link=new SerialLink(p)}
     else{$('msg').textContent='This browser cannot talk to USB devices. Open the page in Chrome.';return}
     await link.open();st.link=link;st.demo=false;$('msg').textContent='';st.run=true;ui();loop();
-  }catch(e){if(e.name!=='NotFoundError')$('msg').textContent='Could not connect: '+e.message}
+  }catch(e){if(e.name!=='NotFoundError')$('msg').textContent=/claim/i.test(e.message)?'The board is busy with another driver. Unplug it, plug it back in and tap Connect.':'Could not connect: '+e.message}
 }
 async function autoUsb(){
-  if(!navigator.usb||!/Android/i.test(navigator.userAgent))return;
-  try{const ds=await navigator.usb.getDevices();const d=ds.find(x=>x.vendorId===0x0483);if(d){const l=new UsbLink(d);await l.open();st.link=l;$('msg').textContent='';ui();loop()}}catch(e){}
+  if(!navigator.usb)return;
+  try{const ds=await navigator.usb.getDevices();const d=ds.find(x=>x.vendorId===0x0483&&x.productId===SCOPE_PID);if(d){const l=new UsbLink(d);await l.open();st.link=l;$('msg').textContent='';ui();loop()}}catch(e){}
 }
 navigator.usb&&navigator.usb.addEventListener('disconnect',()=>{if(st.link&&st.link.name==='USB'){st.link=null;$('msg').textContent='Board unplugged.';ui()}});
 
