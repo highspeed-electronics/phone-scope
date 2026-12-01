@@ -234,6 +234,13 @@ function draw(){
   for(let j=0;j<=VY*5;j++){const y=pad+j*dy/5;ctx.moveTo(cx-3,y);ctx.lineTo(cx+3,y)}
   ctx.stroke();
   const vd=VDIV[st.vi],yOf=v=>cy-(v-st.pos)/vd*dy;
+  /* voltage of each horizontal line (the middle one is the Centre value; 0 V in the trace colour) */
+  ctx.font='500 11px Inter,system-ui,sans-serif';ctx.textAlign='left';ctx.textBaseline='top';
+  for(let j=1;j<VY;j++){
+    if(!st.run&&j===VY-1)continue;
+    const lv=Math.round((st.pos+(VY/2-j)*vd)*1e6)/1e6,txt=lv===0?'0 V':fmtV(lv).replace('-','−');
+    ctx.fillStyle=lv===0?'#f2cf3a':j===VY/2?'#cfd6db':'#7c8a91';ctx.fillText(txt,pad+13,Math.round(pad+j*dy)+3);
+  }
   /* ground and trigger markers */
   const gy=yOf(0);if(gy>pad&&gy<pad+gh){ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--trace');ctx.beginPath();ctx.moveTo(pad,gy-6);ctx.lineTo(pad+9,gy);ctx.lineTo(pad,gy+6);ctx.fill()}
   const ty=yOf(st.trig);ctx.fillStyle='#e8251a';
