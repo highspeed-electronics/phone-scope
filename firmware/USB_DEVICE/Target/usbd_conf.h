@@ -35,6 +35,7 @@
 #include "stm32f4xx_hal.h"
 
 /* USER CODE BEGIN INCLUDE */
+#define USBD_CLASS_BOS_ENABLED     1U   /* BOS descriptor for WinUSB (set at run time in scope.c) */
 
 /* USER CODE END INCLUDE */
 
