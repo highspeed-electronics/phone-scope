@@ -37,7 +37,7 @@ At the usual 168 MHz the ADC clock drops to 21 MHz and the top rate to 4.2 MS/s.
 
 ## Use it
 
-1. Open the GitHub Pages address of this repository in Chrome on the phone
+1. Open **https://highspeed-electronics.github.io/phone-scope/** in Chrome on the phone
    (or open `index.html` in Chrome on a PC, where it uses Web Serial).
 2. Plug in the board and tap **Connect**.
 3. At 200 µs/div the page should show **Rate 7.20 MS/s ×3**.
