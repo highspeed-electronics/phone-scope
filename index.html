@@ -161,6 +161,14 @@ function volts(f){
   }
   return v;
 }
+/* centred moving average (window k) for the trigger, and the noise it leaves: 3 sigma of what smoothing removed, scaled by 1/sqrt(k) */
+function trigCopy(v,k){
+  const n=v.length;if(k<=1)return{s:v,h:0};
+  const c=new Float64Array(n+1);for(let i=0;i<n;i++)c[i+1]=c[i]+v[i];
+  const s=new Float32Array(n),r=k>>1;let q=0;
+  for(let i=0;i<n;i++){const a=Math.max(0,i-r),b=Math.min(n,i+r+1);s[i]=(c[b]-c[a])/(b-a);const d=v[i]-s[i];q+=d*d}
+  return{s,h:3*Math.sqrt(q/n)/Math.sqrt(k)};
+}
 function findTrig(v,from,to,level,rising,h){
   let armed=false;   /* arm from the start of the record, accept an edge only inside [from,to) */
   for(let i=0;i<to;i++){
@@ -285,8 +293,11 @@ new ResizeObserver(draw).observe(cv);
 const AUTO_HOLD=1500;let lastTrig=0;
 function show(f){
   const v=volts(f),w=Math.max(2,Math.round(f.rate*HX*TDIV[st.ti])),half=Math.floor(w/2);
-  const h=Math.max(0.002,VDIV[st.vi]*0.1);
-  let t=v.length>=w?findTrig(v,half,v.length-(w-half),st.trig,st.rising,h):-1;
+  /* the trigger looks at a lightly smoothed copy (window 1/200 of the screen), so noise bigger than
+     a small signal (10 mV ripple at 10 mV/div) cannot fire it at random; hysteresis follows the noise left after smoothing */
+  const tv=trigCopy(v,Math.max(1,Math.round(w/200)));
+  const h=Math.max(0.002,VDIV[st.vi]*0.1,tv.h);
+  let t=v.length>=w?findTrig(tv.s,half,v.length-(w-half),st.trig,st.rising,h):-1;
   if(t<0&&!st.auto)return false;
   /* Auto: when a record has no edge in its middle (at 200 µs/div only ~0.3 ms of a 2.3 ms record
      can hold the trigger point), keep the last triggered trace for a while instead of flashing an
@@ -295,7 +306,7 @@ function show(f){
   if(t>=0)lastTrig=now;
   const start=t<0?0:t-half;
   /* where between samples t-1 and t the edge crossed the level: shift the trace so that point sits on the centre line */
-  let sh=0;if(t>0){const sg=st.rising?1:-1,a=sg*v[t-1],b=sg*v[t];if(b>a)sh=1-Math.min(1,Math.max(0,(sg*st.trig-a)/(b-a)))}
+  let sh=0;if(t>0){const sg=st.rising?1:-1,a=sg*tv.s[t-1],b=sg*tv.s[t];if(b>a)sh=1-Math.min(1,Math.max(0,(sg*st.trig-a)/(b-a)))}
   if(!hold)view={v,start,w,trig:t>=0,ti:st.ti,sh};
   const m=measure(v.subarray(start,Math.min(v.length,start+w)),f.rate),full=measure(v,f.rate);
   const fr=full.freq||m.freq;
