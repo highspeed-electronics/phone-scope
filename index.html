@@ -160,10 +160,10 @@ function volts(f){
   return v;
 }
 function findTrig(v,from,to,level,rising,h){
-  let armed=false;
-  for(let i=from;i<to;i++){
+  let armed=false;   /* arm from the start of the record, accept an edge only inside [from,to) */
+  for(let i=0;i<to;i++){
     const x=rising?v[i]:-v[i],L=rising?level:-level;
-    if(x<L-h)armed=true;else if(armed&&x>=L)return i;
+    if(x<L-h)armed=true;else if(armed&&x>=L){if(i>=from)return i;armed=false}
   }
   return -1;
 }
@@ -280,20 +280,26 @@ function draw(){
 new ResizeObserver(draw).observe(cv);
 
 /* ---- one capture ---- */
+const AUTO_HOLD=1500;let lastTrig=0;
 function show(f){
   const v=volts(f),w=Math.max(2,Math.round(f.rate*HX*TDIV[st.ti])),half=Math.floor(w/2);
   const h=Math.max(0.002,VDIV[st.vi]*0.1);
   let t=v.length>=w?findTrig(v,half,v.length-(w-half),st.trig,st.rising,h):-1;
   if(t<0&&!st.auto)return false;
+  /* Auto: when a record has no edge in its middle (at 200 µs/div only ~0.3 ms of a 2.3 ms record
+     can hold the trigger point), keep the last triggered trace for a while instead of flashing an
+     untriggered one. Measurements still update from every record. */
+  const now=performance.now(),hold=t<0&&view&&view.trig&&view.ti===st.ti&&now-lastTrig<AUTO_HOLD;
+  if(t>=0)lastTrig=now;
   const start=t<0?0:t-half;
-  view={v,start,w,trig:t>=0};
+  if(!hold)view={v,start,w,trig:t>=0,ti:st.ti};
   const m=measure(v.subarray(start,Math.min(v.length,start+w)),f.rate),full=measure(v,f.rate);
   const fr=full.freq||m.freq;
   $('meas').innerHTML=[['Freq',fr?fmtF(fr):'–'],['Vpp',fmtV(m.pp)],['Max',fmtV(m.mx)],['Min',fmtV(m.mn)],['Mean',fmtV(m.mean)],['Ref',f.vdda.toFixed(2)+' V']]
     .map(([a,b])=>`<div><span>${a}</span> <b>${b}</b></div>`).join('');
   $('rate').textContent=fmtR(f.rate)+(f.mode===1?' ×3':'');
   if(f.mode===1)st.fast=f.rate;
-  return true;
+  return !hold;
 }
 let busy=false;
 async function loop(){
