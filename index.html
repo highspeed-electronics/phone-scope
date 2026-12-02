@@ -61,7 +61,7 @@ input[type=range]{flex:1;width:100%;height:44px;margin:0;accent-color:var(--red)
   <div class="row"><button class="pm" id="tDn" aria-label="Faster timebase">−</button><span class="val" id="tVal"></span><button class="pm" id="tUp" aria-label="Slower timebase">+</button></div>
   <div class="row"><button class="pm" id="vDn" aria-label="Less volts per division">−</button><span class="val" id="vVal"></span><button class="pm" id="vUp" aria-label="More volts per division">+</button></div>
   <div class="row"><button class="pm" id="pDn" aria-label="Move trace down">▼</button><span class="val" id="pVal"></span><button class="pm" id="pUp" aria-label="Move trace up">▲</button></div>
-  <div class="row"><span class="lbl">Trig <b id="trVal"></b></span><input type="range" id="trig" min="0" max="3000" step="10" value="1500" aria-label="Trigger level"></div>
+  <div class="row"><span class="lbl">Trig <b id="trVal"></b></span><input type="range" id="trig" min="0" max="3000" step="1" value="1500" aria-label="Trigger level"></div>
   <div class="two"><button id="bEdge">Rising</button><button id="bMode">Auto</button></div>
   <div class="two"><button id="bRun" class="on">Run</button><button id="bSingle">Single</button></div>
  </aside>
@@ -70,12 +70,12 @@ input[type=range]{flex:1;width:100%;height:44px;margin:0;accent-color:var(--red)
 {
 const $=id=>document.getElementById(id);
 const TDIV=[1e-6,2e-6,5e-6,10e-6,20e-6,50e-6,100e-6,200e-6,500e-6,1e-3,2e-3,5e-3,10e-3,20e-3,50e-3,100e-3];
-const VDIV=[0.05,0.1,0.2,0.5,1];
+const VDIV=[0.01,0.02,0.05,0.1,0.2,0.5,1];
 const HX=10,VY=8,WMAX=8192,NMIN=1200,NMAX=16384;
-const st={ti:6,vi:3,pos:1.5,trig:1.5,rising:true,auto:true,run:true,single:false,link:null,demo:false,frame:null,fast:7.2e6};
-let saved={};try{saved=JSON.parse(localStorage.getItem('dscope')||'{}')}catch(e){}
+const st={ti:6,vi:5,pos:1.5,trig:1.5,rising:true,auto:true,run:true,single:false,link:null,demo:false,frame:null,fast:7.2e6};
+let saved={};try{saved=JSON.parse(localStorage.getItem('dscope2')||'{}')}catch(e){}
 for(const k of['ti','vi','pos','trig','rising','auto'])if(k in saved)st[k]=saved[k];
-const save=()=>{try{localStorage.setItem('dscope',JSON.stringify({ti:st.ti,vi:st.vi,pos:st.pos,trig:st.trig,rising:st.rising,auto:st.auto}))}catch(e){}};
+const save=()=>{try{localStorage.setItem('dscope2',JSON.stringify({ti:st.ti,vi:st.vi,pos:st.pos,trig:st.trig,rising:st.rising,auto:st.auto}))}catch(e){}};
 
 const fmtT=s=>s>=1e-3?+(s*1e3).toPrecision(3)+' ms':s>=1e-6?+(s*1e6).toPrecision(3)+' µs':+(s*1e9).toPrecision(3)+' ns';
 const fmtV=v=>Math.abs(v)<1?(v*1e3).toFixed(0)+' mV':v.toFixed(2)+' V';
@@ -282,7 +282,7 @@ new ResizeObserver(draw).observe(cv);
 /* ---- one capture ---- */
 function show(f){
   const v=volts(f),w=Math.max(2,Math.round(f.rate*HX*TDIV[st.ti])),half=Math.floor(w/2);
-  const h=Math.max(0.01,VDIV[st.vi]*0.1);
+  const h=Math.max(0.002,VDIV[st.vi]*0.1);
   let t=v.length>=w?findTrig(v,half,v.length-(w-half),st.trig,st.rising,h):-1;
   if(t<0&&!st.auto)return false;
   const start=t<0?0:t-half;
