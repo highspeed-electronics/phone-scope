@@ -184,7 +184,7 @@ function crossings(v,rate,k){
     cv=p.length>1?Math.sqrt(p.reduce((x,y)=>x+(y-mp)*(y-mp),0)/p.length)/mp:0;
     freq=(at.length-1)*rate/(at[at.length-1]-at[0]);
   }
-  return{freq,cv,cycles:at.length-1,swing:b-a};
+  return{freq,cv,cycles:at.length-1,swing:b-a,at};
 }
 /* strongest spectral line (Hann window, FFT, Gaussian peak interpolation); null if nothing stands out of the noise */
 function fftFreq(v,rate){
@@ -197,9 +197,22 @@ function fftFreq(v,rate){
       re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
   const mag=i=>Math.hypot(re[i],im[i]);let pk=2,pm=0,sum=0;
   for(let i=2;i<N/2-1;i++){const q=mag(i);sum+=q;if(q>pm){pm=q;pk=i}}
-  if(pk<4||pm<12*sum/(N/2-3))return null;   /* needs a few whole cycles and a clear peak */
+  const avg=sum/(N/2-3);
+  if(pk<4||pm<12*avg)return null;   /* needs a few whole cycles and a clear peak */
+  /* if the strongest line is a harmonic (spiky waves), step down to the fundamental */
+  for(let h=5;h>=2;h--){const c=Math.round(pk/h);if(c<4)continue;let bi=c;for(let i=c-1;i<=c+1;i++)if(mag(i)>mag(bi))bi=i;
+    if(mag(bi)>=0.25*pm&&mag(bi)>=8*avg){pk=bi;pm=mag(bi);break}}
   const A=Math.log(mag(pk-1)+1e-12),B=Math.log(pm+1e-12),C=Math.log(mag(pk+1)+1e-12),d=(A-C)/(2*(A-2*B+C))||0;
   return(pk+d)*rate/N;
+}
+/* only one cycle found: does the rest of the capture (after it, or before it) repeat that cycle? */
+function repeats(v,t0,t1){
+  const n=v.length,p=Math.round(t1-t0),ja=Math.ceil(t1),jb=Math.floor(t0),na=Math.min(p,n-ja),nb=Math.min(p,jb+1);
+  const L=Math.max(na,nb);if(L<0.5*p)return false;
+  let sx=0,sy=0,sxx=0,syy=0,sxy=0;
+  for(let i=0;i<L;i++){const j=na>=nb?ja+i:jb-i,x=v[j],y=na>=nb?v[j-p]:v[j+p];sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y}
+  const c=(L*sxy-sx*sy)/Math.sqrt(Math.max(1e-12,(L*sxx-sx*sx)*(L*syy-sy*sy)));
+  return c>0.9;
 }
 function measure(v,rate){
   let mx=-1e9,mn=1e9,s=0;for(const x of v){if(x>mx)mx=x;if(x<mn)mn=x;s+=x}
@@ -209,11 +222,10 @@ function measure(v,rate){
     r=crossings(v,rate,k);
     if(k<=1||(r.freq&&k<=rate/r.freq/8))break;
   }
-  /* slow, clean, regular wave: the counted cycles. Otherwise, if the raw samples swing up and down many times
-     (fast wave, up to 3.6 MHz), the strongest line of the spectrum. Otherwise (noise, under 2 cycles): no reading. */
-  let freq=null;
-  if(r.freq&&r.freq<=rate/10&&(r.cycles>=3?r.swing>=0.5*(mx-mn)&&r.cv<0.05:r.swing>=0.7*(mx-mn)))freq=r.freq;
-  else if(crossings(v,rate,1).cycles>=8)freq=fftFreq(v,rate);
+  /* a clean wave with at least two regular cycles: the counted cycles (most precise). Anything else, fast waves up
+     to 3.6 MHz, weak or wandering signals: the strongest line of the spectrum. Noise alone: no reading. */
+  const clean=r.freq&&r.freq<=rate/10&&r.swing>=0.5*(mx-mn)&&(r.cycles>=2?r.cv<0.05:repeats(v,r.at[0],r.at[1]));
+  const freq=clean?r.freq:fftFreq(v,rate);
   return{mx,mn,pp:mx-mn,mean:s/v.length,freq};
 }
 
