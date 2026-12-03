@@ -11,7 +11,7 @@ Made for the High-Speed Electronics video comparing this setup with a Tektronix 
 - STM32F407G-DISC1 board (MB997)
 - USB OTG adapter (USB-A socket to USB-C plug) and a micro-USB **data** cable
 - Mini-USB cable and a power bank, to power the board
-- 220 Ω resistor and two jumper wires
+- 220 Ω resistor, and two jumper wires or a BNC-to-alligator lead
 - Android phone with Chrome
 
 ## Wiring
